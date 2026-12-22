@@ -6,7 +6,7 @@
 
 class PDFTools {
     constructor() {
-        this.activeTab = 'resize'; // 'resize' | 'split' | 'merge' | 'edit'
+        this.activeTab = 'pdf-to-img'; // 'pdf-to-img' | 'img-to-pdf' | 'resize' | 'split' | 'merge' | 'edit'
 
         // Resize state
         this.resizePdfFile = null;
@@ -158,7 +158,11 @@ class PDFTools {
         // 1. RESIZE EVENTS
         if (this.resizeDrop) {
             this.resizeDrop.addEventListener('click', () => this.resizeInput.click());
-            this.resizeInput.addEventListener('change', (e) => this.handleResizeFile(e.target.files[0]));
+            this.resizeInput.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                e.target.value = '';
+                if (file) this.handleResizeFile(file);
+            });
             this.setupDragDrop(this.resizeDrop, (f) => this.handleResizeFile(f));
 
             this.resizeTargetSelect.addEventListener('change', (e) => {
@@ -203,7 +207,11 @@ class PDFTools {
         // 2. SPLIT EVENTS
         if (this.splitDrop) {
             this.splitDrop.addEventListener('click', () => this.splitInput.click());
-            this.splitInput.addEventListener('change', (e) => this.handleSplitFile(e.target.files[0]));
+            this.splitInput.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                e.target.value = '';
+                if (file) this.handleSplitFile(file);
+            });
             this.setupDragDrop(this.splitDrop, (f) => this.handleSplitFile(f));
 
             this.splitModeRadios.forEach(r => {
@@ -224,8 +232,12 @@ class PDFTools {
         // 3. MERGE EVENTS
         if (this.mergeDrop) {
             this.mergeDrop.addEventListener('click', () => this.mergeInput.click());
-            this.mergeInput.addEventListener('change', (e) => this.handleMergeFiles(e.target.files));
-            this.setupDragDrop(this.mergeDrop, (f) => this.handleMergeFiles([f]));
+            this.mergeInput.addEventListener('change', (e) => {
+                const files = Array.from(e.target.files);
+                e.target.value = '';
+                this.handleMergeFiles(files);
+            });
+            this.setupDragDrop(this.mergeDrop, (files) => this.handleMergeFiles(files), true);
 
             this.mergeBtn.addEventListener('click', () => this.executeMerge());
             this.clearMergeBtn.addEventListener('click', () => {
@@ -237,7 +249,11 @@ class PDFTools {
         // 4. EDIT EVENTS
         if (this.editDrop) {
             this.editDrop.addEventListener('click', () => this.editInput.click());
-            this.editInput.addEventListener('change', (e) => this.handleEditFile(e.target.files[0]));
+            this.editInput.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                e.target.value = '';
+                if (file) this.handleEditFile(file);
+            });
             this.setupDragDrop(this.editDrop, (f) => this.handleEditFile(f));
 
             this.rotateAllBtn.addEventListener('click', () => this.rotateAllEditPages());
@@ -257,15 +273,103 @@ class PDFTools {
 
             this.editSaveBtn.addEventListener('click', () => this.executeEditSave());
         }
+
+        // 5. IMAGE TO PDF EVENTS
+        if (this.imgToPdfDrop) {
+            this.imgToPdfDrop.addEventListener('click', () => this.imgToPdfInput.click());
+            this.imgToPdfInput.addEventListener('change', (e) => {
+                const files = Array.from(e.target.files);
+                e.target.value = '';
+                this.handleImageToPdfFiles(files);
+            });
+            this.setupDragDrop(this.imgToPdfDrop, (files) => this.handleImageToPdfFiles(files), true);
+            this.imgToPdfActionBtn.addEventListener('click', () => this.runBusy(this.imgToPdfActionBtn, () => this.convertImagesToPdf()));
+            this.imgToPdfClearBtn.addEventListener('click', () => this.clearImageToPdf());
+        }
+
+        // 6. PDF TO IMAGE EVENTS
+        if (this.pdfToImgDrop) {
+            this.pdfToImgDrop.addEventListener('click', () => this.pdfToImgInput.click());
+            this.pdfToImgInput.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                e.target.value = '';
+                if (file) this.handlePdfToImageFile(file);
+            });
+            this.setupDragDrop(this.pdfToImgDrop, (f) => this.handlePdfToImageFile(f));
+            this.pdfToImgActionBtn.addEventListener('click', () => this.runBusy(this.pdfToImgActionBtn, () => this.convertPdfToImages()));
+            this.pdfToImgResetBtn.addEventListener('click', () => this.resetPdfToImage());
+            this.pdfToImgFormat.addEventListener('change', () => this.syncQualityControl());
+            this.pdfToImgQuality.addEventListener('input', () => this.syncQualityControl());
+            this.syncQualityControl();
+        }
+
+        // "Do More" buttons: clear the finished job and open the picker again
+        const doMore = (btn, input, reset) => {
+            if (!btn || !input) return;
+            btn.addEventListener('click', () => { reset(); input.value = ''; input.click(); });
+        };
+        const hide = (el) => { if (el) el.style.display = 'none'; };
+        doMore(this.resizeDoMoreBtn, this.resizeInput, () => {
+            this.resizePdfFile = this.resizePdfDoc = null; hide(this.resizeControls);
+        });
+        doMore(this.splitDoMoreBtn, this.splitInput, () => {
+            this.splitPdfFile = this.splitPdfDoc = null; hide(this.splitControls);
+        });
+        doMore(this.mergeDoMoreBtn, this.mergeInput, () => {
+            this.mergePdfFiles = []; this.renderMergeList();
+        });
+        doMore(this.editDoMoreBtn, this.editInput, () => {
+            this.editPdfFile = this.editPdfDoc = this.editStampImage = null;
+            this.editPages = []; this.stampInput.value = ''; hide(this.editControls);
+        });
+        doMore(this.imgToPdfDoMoreBtn, this.imgToPdfInput, () => this.clearImageToPdf());
+        doMore(this.pdfToImgDoMoreBtn, this.pdfToImgInput, () => this.resetPdfToImage());
+    }
+
+    syncQualityControl() {
+        const isJpg = this.pdfToImgFormat.value === 'image/jpeg';
+        if (isJpg) this.pdfToImgQualityGroup.style.removeProperty('display');
+        else this.pdfToImgQualityGroup.style.setProperty('display', 'none', 'important');
+        this.pdfToImgQualityVal.textContent = `${this.pdfToImgQuality.value}%`;
+    }
+
+    async runBusy(btn, task) {
+        btn.disabled = true;
+        try { await task(); } finally { btn.disabled = false; }
+    }
+
+    isPdfFile(file) {
+        return !!file && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || ''));
+    }
+
+    escapeHtml(text) {
+        return String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+    }
+
+    get tabInfo() {
+        return {
+            'pdf-to-img': { title: 'PDF to Image', desc: 'Render PDF pages into high-resolution JPG or PNG images.' },
+            'img-to-pdf': { title: 'Image to PDF', desc: 'Combine one or many JPG, PNG or WEBP images into a single PDF.' },
+            'resize': { title: 'Resize PDF', desc: 'Scale pages to A4, Letter, A3, Legal or a custom size, with an optional target file size.' },
+            'split': { title: 'Split PDF', desc: 'Extract page ranges, split every N pages, or split into single pages.' },
+            'merge': { title: 'Merge PDF', desc: 'Combine several PDF files into one document in the order you choose.' },
+            'edit': { title: 'Edit & Sign PDF', desc: 'Rotate, delete and reorder pages, add a text watermark, and stamp a signature.' }
+        };
     }
 
     switchTab(tabId) {
         this.activeTab = tabId;
         this.tabButtons.forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
         this.tabPanels.forEach(p => p.classList.toggle('active', p.id === `pdf-${tabId}-panel`));
+
+        const info = this.tabInfo[tabId];
+        const title = document.getElementById('pdf-tool-title');
+        const desc = document.getElementById('pdf-tool-desc');
+        if (info && title) title.textContent = info.title;
+        if (info && desc) desc.textContent = info.desc;
     }
 
-    setupDragDrop(element, onFileDrop) {
+    setupDragDrop(element, onFileDrop, multiple = false) {
         element.addEventListener('dragover', (e) => {
             e.preventDefault();
             element.classList.add('drag-over');
@@ -277,7 +381,8 @@ class PDFTools {
             e.preventDefault();
             element.classList.remove('drag-over');
             if (e.dataTransfer.files.length) {
-                onFileDrop(e.dataTransfer.files[0]);
+                const files = Array.from(e.dataTransfer.files);
+                onFileDrop(multiple ? files : files[0]);
             }
         });
     }
@@ -287,7 +392,7 @@ class PDFTools {
        ========================================================================= */
 
     async handleResizeFile(file) {
-        if (!file || file.type !== 'application/pdf') {
+        if (!this.isPdfFile(file)) {
             Utils.toast('Please select a valid PDF file', 'warning');
             return;
         }
@@ -365,7 +470,11 @@ class PDFTools {
 
             for (let i = 0; i < pageCount; i++) {
                 const srcPage = srcDoc.getPage(i);
-                const { width: srcW, height: srcH } = srcPage.getSize();
+                const { width: rawW, height: rawH } = srcPage.getSize();
+                const angle = ((srcPage.getRotation().angle % 360) + 360) % 360;
+                const sideways = angle === 90 || angle === 270;
+                const srcW = sideways ? rawH : rawW; // size as a viewer shows it
+                const srcH = sideways ? rawW : rawH;
                 const srcIsLandscape = srcW > srcH;
 
                 let pageTargetW = targetW_pt;
@@ -387,32 +496,26 @@ class PDFTools {
                     pageTargetH = Math.max(targetW_pt, targetH_pt);
                 }
 
-                const [embeddedPage] = await outDoc.embedPages([srcPage]);
                 const newPage = outDoc.addPage([pageTargetW, pageTargetH]);
+                if (!srcPage.node.Contents()) continue; // blank page
 
-                let scaleX = pageTargetW / srcW;
-                let scaleY = pageTargetH / srcH;
-
+                const [embeddedPage] = await outDoc.embedPages([srcPage]);
+                let drawW = pageTargetW;
+                let drawH = pageTargetH;
                 if (fitMode === 'contain') {
-                    const scale = Math.min(scaleX, scaleY);
-                    const drawW = srcW * scale;
-                    const drawH = srcH * scale;
-                    const x = (pageTargetW - drawW) / 2;
-                    const y = (pageTargetH - drawH) / 2;
-                    newPage.drawPage(embeddedPage, {
-                        x,
-                        y,
-                        width: drawW,
-                        height: drawH
-                    });
-                } else { // 'stretch'
-                    newPage.drawPage(embeddedPage, {
-                        x: 0,
-                        y: 0,
-                        width: pageTargetW,
-                        height: pageTargetH
-                    });
+                    const scale = Math.min(pageTargetW / srcW, pageTargetH / srcH);
+                    drawW = srcW * scale;
+                    drawH = srcH * scale;
                 }
+                const x = (pageTargetW - drawW) / 2;
+                const y = (pageTargetH - drawH) / 2;
+                newPage.drawPage(embeddedPage, {
+                    x: x + (angle === 180 || angle === 270 ? drawW : 0),
+                    y: y + (angle === 90 || angle === 180 ? drawH : 0),
+                    width: sideways ? drawH : drawW,
+                    height: sideways ? drawW : drawH,
+                    rotate: PDFLib.degrees((360 - angle) % 360)
+                });
             }
 
             const vectorBytes = await outDoc.save({ useObjectStreams: true });
@@ -542,7 +645,7 @@ class PDFTools {
        ========================================================================= */
 
     async handleSplitFile(file) {
-        if (!file || file.type !== 'application/pdf') {
+        if (!this.isPdfFile(file)) {
             Utils.toast('Please select a valid PDF file', 'warning');
             return;
         }
@@ -726,7 +829,7 @@ class PDFTools {
 
                 const outBytes = await outDoc.save();
                 const blob = new Blob([outBytes], { type: 'application/pdf' });
-                Utils.downloadBlob(blob, `${baseName}_extracted_pages_${selectedPages.join('_')}.pdf`);
+                Utils.downloadBlob(blob, `${baseName}_extracted_pages_${this.compressPageNumbersToRange(selectedPages).replace(/, /g, '_').slice(0, 60)}.pdf`);
                 Utils.toast(`Extracted ${selectedPages.length} pages successfully!`, 'success');
             }
 
@@ -745,13 +848,14 @@ class PDFTools {
 
     async handleMergeFiles(files) {
         if (!files || files.length === 0) return;
-        const validPdfs = Array.from(files).filter(f => f.type === 'application/pdf');
+        const validPdfs = Array.from(files).filter(f => this.isPdfFile(f));
 
         if (validPdfs.length === 0) {
             Utils.toast('Please select valid PDF files', 'warning');
             return;
         }
 
+        let added = 0;
         for (const file of validPdfs) {
             try {
                 const buffer = await file.arrayBuffer();
@@ -762,13 +866,15 @@ class PDFTools {
                     size: file.size,
                     pageCount: doc.getPageCount()
                 });
+                added++;
             } catch (err) {
                 console.error('Merge file load error', err);
+                Utils.toast(`Skipped ${this.escapeHtml(file.name)}: it is damaged or password protected`, 'error');
             }
         }
 
         this.renderMergeList();
-        Utils.toast(`Added ${validPdfs.length} PDF file(s) to merge list`, 'info');
+        if (added) Utils.toast(`Added ${added} PDF file(s) to merge list`, 'info');
     }
 
     renderMergeList() {
@@ -788,7 +894,7 @@ class PDFTools {
             itemRow.innerHTML = `
                 <div class="merge-item-info">
                     <span class="merge-order">${index + 1}</span>
-                    <span class="merge-name">${item.name}</span>
+                    <span class="merge-name">${this.escapeHtml(item.name)}</span>
                     <span class="merge-badge">${item.pageCount} page${item.pageCount > 1 ? 's' : ''}</span>
                     <span class="merge-size">${Utils.formatBytes(item.size)}</span>
                 </div>
@@ -866,7 +972,7 @@ class PDFTools {
        ========================================================================= */
 
     async handleEditFile(file) {
-        if (!file || file.type !== 'application/pdf') {
+        if (!this.isPdfFile(file)) {
             Utils.toast('Please select a valid PDF file', 'warning');
             return;
         }
@@ -893,6 +999,7 @@ class PDFTools {
             }
 
             // Initialize edit state pages
+            this.editPagesGrid.innerHTML = '';
             this.editPages = [];
             for (let i = 0; i < pageCount; i++) {
                 this.editPages.push({
@@ -902,7 +1009,8 @@ class PDFTools {
                 });
             }
 
-            await this.renderEditPagesGrid(buffer);
+            this.editPdfBuffer = buffer;
+            await this.renderEditPagesGrid(buffer.slice(0));
             Utils.toast(`Loaded PDF for editing (${pageCount} pages)`, 'success');
         } catch (err) {
             console.error(err);
@@ -912,15 +1020,17 @@ class PDFTools {
 
     async renderEditPagesGrid(arrayBuffer) {
         if (!this.editPagesGrid) return;
-        this.editPagesGrid.innerHTML = '<div class="loading-spinner">Rendering pages...</div>';
+        if (!this.editPagesGrid.children.length) {
+            this.editPagesGrid.innerHTML = '<div class="loading-spinner">Rendering pages...</div>';
+        }
 
         try {
             const pdfjsDoc = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) }).promise;
-            this.editPagesGrid.innerHTML = '';
+            const cards = document.createDocumentFragment();
+            const visible = this.editPages.filter(p => !p.deleted);
 
-            for (let i = 0; i < this.editPages.length; i++) {
-                const pageState = this.editPages[i];
-                if (pageState.deleted) continue;
+            for (let i = 0; i < visible.length; i++) {
+                const pageState = visible[i];
 
                 const page = await pdfjsDoc.getPage(pageState.originalIndex + 1);
                 const viewport = page.getViewport({ scale: 0.3 });
@@ -932,7 +1042,7 @@ class PDFTools {
                 await page.render({ canvasContext: ctx, viewport }).promise;
 
                 const card = document.createElement('div');
-                card.className = `pdf-edit-card ${pageState.deleted ? 'deleted' : ''}`;
+                card.className = 'pdf-edit-card';
                 card.id = `edit-card-${i}`;
 
                 card.innerHTML = `
@@ -945,7 +1055,7 @@ class PDFTools {
                         <button class="btn-sm card-rot-left" title="Rotate Left">⟲ 90°</button>
                         <button class="btn-sm card-rot-right" title="Rotate Right">⟳ 90°</button>
                         <button class="btn-sm card-move-left" ${i === 0 ? 'disabled' : ''} title="Move Left">←</button>
-                        <button class="btn-sm card-move-right" ${i === this.editPages.length - 1 ? 'disabled' : ''} title="Move Right">→</button>
+                        <button class="btn-sm card-move-right" ${i === visible.length - 1 ? 'disabled' : ''} title="Move Right">→</button>
                     </div>
                 `;
 
@@ -964,30 +1074,24 @@ class PDFTools {
 
                 card.querySelector('.card-delete-btn').addEventListener('click', () => {
                     pageState.deleted = true;
-                    card.remove();
-                    Utils.toast(`Page ${i + 1} marked for deletion`, 'info');
+                    Utils.toast(`Page ${pageState.originalIndex + 1} removed`, 'info');
+                    this.reRenderEditCards();
                 });
 
-                card.querySelector('.card-move-left').addEventListener('click', () => {
-                    if (i > 0) {
-                        const temp = this.editPages[i];
-                        this.editPages[i] = this.editPages[i - 1];
-                        this.editPages[i - 1] = temp;
-                        this.reRenderEditCards();
-                    }
-                });
+                const move = (step) => {
+                    const other = visible[i + step];
+                    if (!other) return;
+                    const from = this.editPages.indexOf(pageState);
+                    const to = this.editPages.indexOf(other);
+                    [this.editPages[from], this.editPages[to]] = [other, pageState];
+                    this.reRenderEditCards();
+                };
+                card.querySelector('.card-move-left').addEventListener('click', () => move(-1));
+                card.querySelector('.card-move-right').addEventListener('click', () => move(1));
 
-                card.querySelector('.card-move-right').addEventListener('click', () => {
-                    if (i < this.editPages.length - 1) {
-                        const temp = this.editPages[i];
-                        this.editPages[i] = this.editPages[i + 1];
-                        this.editPages[i + 1] = temp;
-                        this.reRenderEditCards();
-                    }
-                });
-
-                this.editPagesGrid.appendChild(card);
+                cards.appendChild(card);
             }
+            this.editPagesGrid.replaceChildren(cards);
         } catch (err) {
             console.error(err);
             this.editPagesGrid.innerHTML = '<p class="text-danger">Failed to render page previews</p>';
@@ -995,18 +1099,14 @@ class PDFTools {
     }
 
     reRenderEditCards() {
-        this.handleEditFile(this.editPdfFile);
+        this.renderEditPagesGrid(this.editPdfBuffer.slice(0));
     }
 
     rotateAllEditPages() {
         this.editPages.forEach(p => {
             p.rotation = (p.rotation + 90) % 360;
         });
-        document.querySelectorAll('.edit-card-preview').forEach((preview, idx) => {
-            if (this.editPages[idx]) {
-                preview.style.transform = `rotate(${this.editPages[idx].rotation}deg)`;
-            }
-        });
+        this.reRenderEditCards();
         Utils.toast('Rotated all pages 90° clockwise', 'info');
     }
 
@@ -1070,7 +1170,7 @@ class PDFTools {
             if (wmTextStr) {
                 const fontSize = parseFloat(this.wmSize.value) || 40;
                 const opacity = parseFloat(this.wmOpacity.value) || 0.3;
-                const angleDeg = parseFloat(this.wmAngle.value) || 45;
+                const angleDeg = Number.isFinite(parseFloat(this.wmAngle.value)) ? parseFloat(this.wmAngle.value) : 45;
 
                 const hex = (this.wmColor.value || '#FF0000').replace('#', '');
                 const r = parseInt(hex.substring(0, 2), 16) / 255 || 0;
@@ -1085,8 +1185,9 @@ class PDFTools {
                     const textWidth = font.widthOfTextAtSize(wmTextStr, fontSize);
 
                     // Center
-                    const x = (width - textWidth) / 2;
-                    const y = height / 2;
+                    const rad = angleDeg * Math.PI / 180;
+                    const x = width / 2 - (textWidth / 2) * Math.cos(rad) + (fontSize * 0.35) * Math.sin(rad);
+                    const y = height / 2 - (textWidth / 2) * Math.sin(rad) - (fontSize * 0.35) * Math.cos(rad);
 
                     p.drawText(wmTextStr, {
                         x,
@@ -1193,9 +1294,9 @@ class PDFTools {
             wmSize: parseInt(this.wmSize?.value) || 40,
             wmColor: this.wmColor?.value || '#888888',
             wmOpacity: parseFloat(this.wmOpacity?.value) || 0.3,
-            wmAngle: parseInt(this.wmAngle?.value) || 45,
+            wmAngle: this.wmAngle?.value ?? '45',
             stampPos: this.stampPosSelect?.value || 'bottom-right',
-            stampScale: parseFloat(this.stampScaleInput?.value) || 1
+            stampScale: parseFloat(this.stampScaleInput?.value) || 80
         };
         try {
             localStorage.setItem('iptools_pdf_settings', JSON.stringify(settings));
@@ -1299,7 +1400,7 @@ class PDFTools {
         if (this.imgToPdfCount) this.imgToPdfCount.textContent = this.imgToPdfList.length;
         if (this.imgToPdfInfo) {
             const totalBytes = this.imgToPdfList.reduce((acc, cur) => acc + cur.file.size, 0);
-            this.imgToPdfInfo.textContent = `${this.imgToPdfList.length} image(s) ready &bull; Total ${Utils.formatBytes(totalBytes)}`;
+            this.imgToPdfInfo.textContent = `${this.imgToPdfList.length} image(s) ready • Total ${Utils.formatBytes(totalBytes)}`;
         }
 
         this.imgToPdfThumbs.innerHTML = '';
@@ -1308,10 +1409,10 @@ class PDFTools {
             card.className = 'img-to-pdf-thumb-card';
             card.innerHTML = `
                 <div class="thumb-img-wrap">
-                    <img src="${item.dataUrl}" alt="${item.file.name}">
+                    <img src="${item.dataUrl}" alt="${this.escapeHtml(item.file.name)}">
                     <button type="button" class="thumb-delete-btn" data-index="${idx}" title="Remove image">&times;</button>
                 </div>
-                <div class="thumb-title" title="${item.file.name}">${item.file.name}</div>
+                <div class="thumb-title" title="${this.escapeHtml(item.file.name)}">${this.escapeHtml(item.file.name)}</div>
                 <div class="thumb-meta">${item.img.naturalWidth} &times; ${item.img.naturalHeight}</div>
             `;
             card.querySelector('.thumb-delete-btn').addEventListener('click', (e) => {
@@ -1327,6 +1428,31 @@ class PDFTools {
         this.imgToPdfList = [];
         this.renderImageToPdfUI();
         if (this.imgToPdfInput) this.imgToPdfInput.value = '';
+    }
+
+    // EXIF orientation tag of a JPEG (1 = upright)
+    jpegOrientation(buffer) {
+        const view = new DataView(buffer);
+        try {
+            let offset = 2;
+            while (offset + 4 <= view.byteLength) {
+                const marker = view.getUint16(offset);
+                if (marker === 0xFFE1 && view.getUint32(offset + 4) === 0x45786966) {
+                    const tiff = offset + 10;
+                    const little = view.getUint16(tiff) === 0x4949;
+                    const ifd = tiff + view.getUint32(tiff + 4, little);
+                    const count = view.getUint16(ifd, little);
+                    for (let i = 0; i < count; i++) {
+                        const entry = ifd + 2 + i * 12;
+                        if (view.getUint16(entry, little) === 0x0112) return view.getUint16(entry + 8, little);
+                    }
+                    return 1;
+                }
+                if ((marker & 0xFF00) !== 0xFF00 || marker === 0xFFDA) break;
+                offset += 2 + view.getUint16(offset + 2);
+            }
+        } catch (e) {}
+        return 1;
     }
 
     async convertImagesToPdf() {
@@ -1347,38 +1473,37 @@ class PDFTools {
             const marginVal = this.imgToPdfMargin ? this.imgToPdfMargin.value : 'none';
 
             for (const item of this.imgToPdfList) {
-                let embeddedImg;
-                if (item.file.type === 'image/jpeg' || item.file.type === 'image/jpg') {
-                    embeddedImg = await pdfDoc.embedJpg(item.buffer);
-                } else if (item.file.type === 'image/png') {
-                    try {
+                // PNG and upright JPG go in as they are. Everything else (WEBP, GIF,
+                // rotated phone photos) is redrawn so it appears the right way up.
+                let embeddedImg = null;
+                try {
+                    if (item.file.type === 'image/png') {
                         embeddedImg = await pdfDoc.embedPng(item.buffer);
-                    } catch (e) {
-                        const canvas = document.createElement('canvas');
-                        canvas.width = item.img.naturalWidth;
-                        canvas.height = item.img.naturalHeight;
-                        const ctx = canvas.getContext('2d');
-                        ctx.drawImage(item.img, 0, 0);
-                        const jpgDataUrl = canvas.toDataURL('image/jpeg', 0.95);
-                        const jpgBytes = Utils.dataURLToArrayBuffer(jpgDataUrl);
-                        embeddedImg = await pdfDoc.embedJpg(jpgBytes);
+                    } else if (item.file.type === 'image/jpeg' && this.jpegOrientation(item.buffer) === 1) {
+                        embeddedImg = await pdfDoc.embedJpg(item.buffer);
                     }
-                } else {
+                } catch (e) {
+                    console.warn('Direct embed failed, redrawing image', e);
+                }
+                if (!embeddedImg) {
                     const canvas = document.createElement('canvas');
                     canvas.width = item.img.naturalWidth;
                     canvas.height = item.img.naturalHeight;
                     const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
                     ctx.drawImage(item.img, 0, 0);
-                    const jpgDataUrl = canvas.toDataURL('image/jpeg', 0.95);
-                    const jpgBytes = Utils.dataURLToArrayBuffer(jpgDataUrl);
+                    const jpgBlob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.95));
+                    const jpgBytes = await jpgBlob.arrayBuffer();
                     embeddedImg = await pdfDoc.embedJpg(jpgBytes);
                 }
 
                 let pageW, pageH;
                 const isLandscape = (orientVal === 'landscape') || (orientVal === 'auto' && embeddedImg.width > embeddedImg.height);
                 if (pageSizeVal === 'fit') {
-                    pageW = embeddedImg.width;
-                    pageH = embeddedImg.height;
+                    const pad = marginVal === 'none' ? 0 : (marginVal === 'small' ? 14.17 : 28.35);
+                    pageW = embeddedImg.width + pad * 2;
+                    pageH = embeddedImg.height + pad * 2;
                 } else if (pageSizeVal === 'letter') {
                     pageW = isLandscape ? 792 : 612;
                     pageH = isLandscape ? 612 : 792;
@@ -1419,7 +1544,7 @@ class PDFTools {
     // 6. PDF TO IMAGE IMPLEMENTATION
     // =========================================================================
     async handlePdfToImageFile(file) {
-        if (!file || file.type !== 'application/pdf') {
+        if (!this.isPdfFile(file)) {
             Utils.toast('Please select a valid PDF file', 'warning');
             return;
         }
@@ -1437,7 +1562,7 @@ class PDFTools {
 
             const numPages = this.pdfToImgDoc.numPages;
             if (this.pdfToImgInfo) {
-                this.pdfToImgInfo.textContent = `${file.name} &bull; ${numPages} Page(s) &bull; ${Utils.formatBytes(file.size)}`;
+                this.pdfToImgInfo.textContent = `${file.name} • ${numPages} Page(s) • ${Utils.formatBytes(file.size)}`;
             }
             if (this.pdfToImgControls) this.pdfToImgControls.style.display = 'block';
 
