@@ -170,11 +170,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Handle PDF subtab if switching to PDF
         if (isPdf && typeof pdfTools !== 'undefined') {
-            const targetSubtab = subtab || pdfTools.activeTab || 'resize';
+            const targetSubtab = subtab || pdfTools.activeTab || 'pdf-to-img';
             pdfTools.switchTab(targetSubtab);
         }
 
-        syncActiveToolButtons(toolId, isPdf ? (subtab || (pdfTools && pdfTools.activeTab) || 'resize') : null);
+        syncActiveToolButtons(toolId, isPdf ? (subtab || (pdfTools && pdfTools.activeTab) || 'pdf-to-img') : null);
 
         try {
             localStorage.setItem('iptools_active_view_type', 'tool');
@@ -228,6 +228,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const category = backBtn.dataset.category || currentCategory || 'image';
             showHub(category);
             return;
+        }
+    });
+
+    // Cards act as buttons, so Enter and Space open them too
+    document.addEventListener('keydown', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.hub-card')) {
+            e.preventDefault();
+            e.target.click();
         }
     });
 
@@ -294,6 +302,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     imageCropper.loadFile(blob);
                 } else if (currentActiveTool === 'print-sheet') {
                     printSheet.handleImagesUpload([blob]);
+                } else if (currentActiveTool === 'pdf-tools') {
+                    if (pdfTools.activeTab !== 'img-to-pdf') break;
+                    pdfTools.handleImageToPdfFiles([blob]);
                 } else if (currentActiveTool === 'append-images') {
                     if (!imageCombiner.img1) {
                         imageCombiner.handleImageUpload(blob, 1);
